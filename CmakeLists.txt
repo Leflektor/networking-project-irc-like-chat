@@ -1,0 +1,36 @@
+cmake_minimum_required(VERSION 3.10)
+project(networking_project)
+
+set(CMAKE_CXX_STANDARD 17)
+
+# 🔹 SFML
+set(SFML_DIR "C:/SFML-2.5.1/lib/cmake/SFML")
+find_package(SFML 2.5 COMPONENTS graphics window system audio REQUIRED)
+
+# 🔹 Źródła
+set(SOURCES
+    src/main.cpp
+    src/NetworkClient.cpp
+    src/NetworkServer.cpp
+    src/NetworkCommon.cpp
+)
+
+add_executable(networking_project ${SOURCES})
+
+target_compile_definitions(networking_project PRIVATE _WIN32_WINNT=0x0601)
+
+# 🔹 Nagłówki
+target_include_directories(networking_project PRIVATE src)
+
+# 🔹 Linkowanie
+target_link_libraries(networking_project
+    sfml-graphics
+    sfml-window
+    sfml-system
+    sfml-audio
+)
+
+# 🔹 Winsock (na Windows)
+if (WIN32)
+    target_link_libraries(networking_project ws2_32)
+endif()
