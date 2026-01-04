@@ -1,7 +1,11 @@
 #pragma once
 #include <winsock2.h>
-#include <string>
 
+#include <string>
+#include <thread>
+#include <mutex>
+#include <algorithm>
+#include <atomic>
 
 class NetworkClient {
 public:
@@ -10,8 +14,15 @@ public:
 
     void sendMessage(const std::string& msg);
     std::string receiveMessage();
-
+    
 private:
     SOCKET socketHandle = INVALID_SOCKET;
     bool connected = false;
+
+    std::atomic<bool> running{false};
+    std::thread receiverThread;
+    std::mutex coutMutex;
+
+    void receiverLoop();
+    void printPacket(const std::string& packet, std::mutex& coutMutex);
 };

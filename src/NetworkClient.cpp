@@ -42,25 +42,45 @@ void NetworkClient::start(const std::string& ip, int port)
         return;
     }
 
+    running = true;
+
     std::cout << "Client connected\n";
 
     std::string nick;
     std::cout << "Enter nickname: ";
     std::getline(std::cin, nick);
-
     sendMessage("JOIN|" + nick);
 
-    while (true) {
-        std::string msg;
-        std::cout << "> ";
-        std::getline(std::cin, msg);
+    // Start receiver Thread
 
-        if (msg == "/quit")
+    receiverThread = std::thread(&NetworkClient::receiverLoop, this);
+
+    while (running) {
+        std::string line;
+        {
+            std::lock_guard<std::mutex> lock(coutMutex);
+            std::cout << "> " << std::flush;
+            
+        }
+        
+        if(!std::getline(std::cin, line))
             break;
 
-        if (!msg.empty())
-            sendMessage("MSG|" + msg);
+
+        if (line == "/quit")
+        {
+            running = false;
+            break;
+        }
+
+        if (!line.empty())
+            sendMessage("MSG|" + line);
     }
+
+    running = false;
+
+    if(receiverThread.joinable())
+        receiverThread.join();
 }
 
 
@@ -91,4 +111,53 @@ std::string NetworkClient::receiveMessage()
     }
     
     return msg;
+}
+
+void NetworkClient::receiverLoop(){
+    while(running){
+        std::string packet = receiveMessage();
+
+        if(packet.empty()){
+            running = false;
+            break;
+        }
+
+        {
+            // std::lock_guard<std::mutex> lock(coutMutex);
+            // std::cout << packet << "\n> ";
+            printPacket(packet, coutMutex);
+
+        }
+
+    }
+}
+
+void NetworkClient::printPacket(const std::string& packet, std::mutex& coutMutex)
+{
+    auto p1 = packet.find('|');
+    if (p1 == std::string::npos) {
+        std::lock_guard<std::mutex> lock(coutMutex);
+        std::cout << packet << "\n";
+        return;
+    }
+
+    std::string type = packet.substr(0, p1);
+    std::string rest = packet.substr(p1 + 1);
+
+    std::lock_guard<std::mutex> lock(coutMutex);
+
+    if (type == "SYS") {
+        std::cout << "\r[system] " << rest << "\n> ";
+    }
+    else if (type == "MSG") {
+        auto p2 = rest.find('|');
+        if (p2 != std::string::npos) {
+            std::string nick = rest.substr(0, p2);
+            std::string text = rest.substr(p2 + 1);
+            std::cout << "\r" << nick << ": " << text << "\n> ";
+        }
+    }
+    else {
+        std::cout << packet << "\n";
+    }
 }
