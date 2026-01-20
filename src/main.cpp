@@ -9,18 +9,34 @@ int main()
 {
     bool runAsServer;
 
-    std::cout << "Podaj '0' client, '1' server: ";
+    std::cout << "Podaj '1' server, '0' client: ";
     std::cin >> runAsServer;
     std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
 
-    if (runAsServer) {
-        NetworkServer server;
-        server.start(54000);
-    } else {
-        NetworkClient client;
-        client.start("127.0.0.1", 54000);
-    }
+    if (runAsServer)
+    {
+        int port;
+        std::cout << "Podaj port: ";
+        std::cin >> port;
 
+        NetworkServer server;
+        server.start(port);
+    }
+    else
+    {
+        std::string ip;
+        int port;
+
+        std::cout << "Podaj IP serwera: ";
+        std::getline(std::cin, ip);
+
+        std::cout << "Podaj port: ";
+        std::cin >> port;
+        std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
+
+        NetworkClient client;
+        client.start(ip, port);
+    }
 
     // sf::RenderWindow window(sf::VideoMode(800, 600), "SFML test window");
 

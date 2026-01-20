@@ -16,7 +16,7 @@ bool recvAll(SOCKET sock, char* buffer, int totalBytes)
         );
 
         if (result <= 0) {
-            return false; // rozłączenie lub błąd
+            return false; // Sender disconeccted or error occured
         }
 
         received += result;
@@ -30,8 +30,8 @@ bool recvPacket(SOCKET sock, std::string& outData)
     uint32_t netLength;
 
     // 1️⃣ odbierz długość
-    if (!recvAll(sock, (char*)&netLength, sizeof(netLength))) // sizeof(netLength) = 4 bajty - pobieramy pierwsze 4 bajty,
-        return false;                                         // ktore beda mowic o wielkosci pozniejszej wiadomosci
+    if (!recvAll(sock, (char*)&netLength, sizeof(netLength))) // sizeof(netLength) = 4 bytes - draws first 4 bytes,
+        return false;                                         // which will specify size of the incoming message
 
     uint32_t length = ntohl(netLength);
 
@@ -49,12 +49,12 @@ bool sendPacket(SOCKET sock, const std::string& data)
     uint32_t length = (uint32_t)data.size();
     uint32_t netLength = htonl(length);
 
-    // 1️⃣ wyślij długość
+    // 1) Send length
     int sent = send(sock, (char*)&netLength, sizeof(netLength), 0);
     if (sent != sizeof(netLength))
         return false;
 
-    // 2️⃣ wyślij dane
+    // 2) Send data
     sent = send(sock, data.data(), length, 0);
     if (sent != length)
         return false;
@@ -62,3 +62,14 @@ bool sendPacket(SOCKET sock, const std::string& data)
     return true;
 }
 
+std::string trim(const std::string& s)
+{
+    const char* whitespace = " \t\n\r\f\v";
+
+    size_t start = s.find_first_not_of(whitespace);
+    if (start == std::string::npos)
+        return "";  // string contains only whitespace chars;
+
+    size_t end = s.find_last_not_of(whitespace);
+    return s.substr(start, end - start + 1);
+}

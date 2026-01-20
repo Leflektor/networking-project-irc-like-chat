@@ -19,11 +19,16 @@ private:
 
     void handleClient(SOCKET clientSock);
 
-    // Broadcasty
-    void broadcastMsg(SOCKET sender, const std::string& text);
-    void broadcastSys(const std::string& msg);
+    // Broadcasts / Senders
+    void broadcastMsg(SOCKET clientSock, const std::string& msg);
+    void broadcastSys(SOCKET clientSock, const std::string& msg);
+    void sendPriv(SOCKET clientSock, const std::string& recipientNickname, const std::string& msg);
+    void sendList(SOCKET clientSock, int amount);
 
     // Helpers
-    ClientInfo* findClientNoLock(SOCKET sock);
+    ClientInfo* findClientbySockNoLock(SOCKET sock);
+    ClientInfo* findClientbyNickNoLock(const std::string& nickname);
     void removeClient(SOCKET sock);
+    int countNicknamedClientsNoLock();
+    void printLocalIPs();
 };

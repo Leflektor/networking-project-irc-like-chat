@@ -8,3 +8,4 @@ bool recvPacket(SOCKET sock, std::string& outData);
 
 bool sendPacket(SOCKET sock, const std::string& data);
 
+std::string trim(const std::string& s);
