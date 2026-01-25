@@ -1,8 +1,5 @@
 #pragma once
-#include <winsock2.h>
-#include <string>
-#include <vector>
-#include <mutex>
+#include "NetworkCommon.h"
 
 struct ClientInfo {
     SOCKET sock;
@@ -12,12 +9,15 @@ struct ClientInfo {
 class NetworkServer {
 public:
     bool start(int port);
+    void stop();
 
 private:
+    std::atomic<bool> running{false};
     std::vector<ClientInfo> clients;
     std::mutex clientsMutex;
 
     void handleClient(SOCKET clientSock);
+    void onClientDisconnected(SOCKET sock, NetResult reason);
 
     // Broadcasts / Senders
     void broadcastMsg(SOCKET clientSock, const std::string& msg);
@@ -29,6 +29,6 @@ private:
     ClientInfo* findClientbySockNoLock(SOCKET sock);
     ClientInfo* findClientbyNickNoLock(const std::string& nickname);
     void removeClient(SOCKET sock);
-    int countNicknamedClientsNoLock();
+    int countNicknamedClientsNoLock() const;
     void printLocalIPs();
 };

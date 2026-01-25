@@ -1,14 +1,8 @@
-#define WIN32_LEAN_AND_MEAN
-#include <winsock2.h>
-#include <ws2tcpip.h>
+#include "NetworkServer.h"
 #include <iphlpapi.h>
-
 #include <iostream>
 #include <algorithm>
-#include <thread>
 
-#include "NetworkServer.h"
-#include "NetworkCommon.h"
 
 bool NetworkServer::start(int port)
 {
@@ -31,7 +25,9 @@ bool NetworkServer::start(int port)
     std::cout << "Server listening on port " << port << "\n";
     printLocalIPs();
 
-    while (true) {
+    running = true;
+
+    while (running) {
         SOCKET clientSock = accept(listenSock, nullptr, nullptr);
         if (clientSock == INVALID_SOCKET)
             continue;
@@ -44,6 +40,9 @@ bool NetworkServer::start(int port)
 
         std::thread(&NetworkServer::handleClient, this, clientSock).detach();
     }    
+
+    closesocket(listenSock);
+    WSACleanup();
 }
 
 void NetworkServer::handleClient(SOCKET clientSock)
@@ -56,19 +55,16 @@ void NetworkServer::handleClient(SOCKET clientSock)
                         // if taken server responds with SYS|TAKEN
     {
         // 1) If connection broke or error occured socket disconnects and client is removed from the vector
-        if (!recvPacket(clientSock, msg)) 
-        {
-            closesocket(clientSock);
-            removeClient(clientSock);
+        NetResult r = recvPacket(clientSock, msg);
+        if (r != NetResult::Ok) {
+            onClientDisconnected(clientSock, r);
             return;
         }
-        
+
         // 2) If the message isn't divided into message type info first and second into message data then socket gets disconnected and removed from the vector of connected clients
         auto pos = msg.find('|');
-        if (pos == std::string::npos) 
-        {
-            closesocket(clientSock);
-            removeClient(clientSock);
+        if (pos == std::string::npos) {
+            onClientDisconnected(clientSock, NetResult::InvalidData);
             return;
         }
     
@@ -77,10 +73,8 @@ void NetworkServer::handleClient(SOCKET clientSock)
         std::string data = msg.substr(pos + 1);
         
         // 4) JOIN message must be first and it sets clients nickname, if not JOIN then disconnects
-        if (type != "JOIN" || data.empty()) 
-        {
-            closesocket(clientSock);
-            removeClient(clientSock);
+        if (type != "JOIN" || data.empty()) {
+            onClientDisconnected(clientSock, NetResult::InvalidData);
             return;
         }
         
@@ -88,13 +82,11 @@ void NetworkServer::handleClient(SOCKET clientSock)
         {
             std::cout << "Nickname send: " << data << "\n";
             std::lock_guard<std::mutex> lock(clientsMutex);
-            if(findClientbyNickNoLock(data))
-            {
+            if(findClientbyNickNoLock(data)){
                 sendPacket(clientSock, "SYS|TAKEN");
                 std::cout << "This nick is already taken: " << data << "\n";
             }
-            else
-            {
+            else{
                 auto* me = findClientbySockNoLock(clientSock);
                 if (me) me->nick = data;
                 
@@ -105,19 +97,23 @@ void NetworkServer::handleClient(SOCKET clientSock)
                 std::cout << "Nickname: " << data << " set succesfully\n";
             }
         }
-        if(isNicknamed)
-        {
+        if(isNicknamed){
             broadcastSys(clientSock, data + " joined the chat");
         }
     }
     
     // 6) Message loop, ends if client disconnects itself
-    while (recvPacket(clientSock, msg)) {
+    while (true) {
+    NetResult r = recvPacket(clientSock, msg);
+        if (r != NetResult::Ok) {
+            onClientDisconnected(clientSock, r);
+            return;
+        }
+
         auto p = msg.find('|');
-        if (p == std::string::npos)
-        {
-            std::cout << "No divider found in the message!\n";
-            continue;
+        if (p == std::string::npos){
+            onClientDisconnected(clientSock, NetResult::InvalidData);
+            return;
         } 
         
         std::string type = msg.substr(0, p);
@@ -126,6 +122,7 @@ void NetworkServer::handleClient(SOCKET clientSock)
         if (payload.empty()) 
         {
             std::cout << "Payload of the message is empty!\n";
+            sendPacket(clientSock, "SYS|Empty message payload");
             continue;
         }
 
@@ -136,32 +133,27 @@ void NetworkServer::handleClient(SOCKET clientSock)
         // PRIV message format: PRIV|NICKNAME|Message
         else if(type == "PRIV"){
             auto p2 = payload.find('|');
+            if (p2 == std::string::npos) {
+                sendPacket(clientSock, "SYS|Usage: PRIV|nick|message");
+                continue;
+            }
             std::string recipientNickname = payload.substr(0, p2);
             std::string message = payload.substr(p2 + 1);
             sendPriv(clientSock, recipientNickname, message);
         }
         // LIST message format: LIST|number of anserwes wanted(up to 100, default/least 10, if sent 0-9 then sets to 10)
         else if(type == "LIST"){
-            int amount = 0;
-            try{
-                size_t pos;
-                std::string trimmedPayload = trim(payload);
-                amount = std::stoi(trimmedPayload, &pos);
-                if(pos != trimmedPayload.size())  throw std::invalid_argument("extra chars");
-                if(amount < 10 || amount > 100) throw std::out_of_range("range");
+            std::string trimmed = trim(payload);
+            size_t pos = 0;
+
+            try {
+                int amount = std::stoi(trimmed, &pos);
+                if (pos != trimmed.size() || amount < 10 || amount > 100)
+                    throw std::exception();
                 sendList(clientSock, amount);
             }
-            catch(const std::out_of_range& e)
-            {
-                std::cout << "Error type: " << e.what() << "\n";
-            }
-            catch(const std::invalid_argument& e)
-            {
-                std::cout << "Error type: " << e.what() << "\n";
-            }
-            catch(const std::exception& e)
-            {
-                std::cout << "Unknown error: " << e.what() << "\n";
+            catch (...) {
+                sendPacket(clientSock, "SYS|Usage: LIST|10-100");
             }
         }
         // NICK message format: NICK|new nickname
@@ -208,31 +200,47 @@ void NetworkServer::handleClient(SOCKET clientSock)
         // UNKNOWN packet type
         else {
             std::cout << "Unknown packet type: " << type << "\n"; 
+            sendPacket(clientSock, "SYS|Unknown command");
+            continue;
         }
-    }
-
-    // 7) After client disconnects, it's socket gets closed and removed from clientInfo vector and it's nickname is sent to all remaining clients
-    std::string leftNick;
-    {
-        std::lock_guard<std::mutex> lock(clientsMutex);
-        auto* me = findClientbySockNoLock(clientSock);
-        if (me) leftNick = me->nick;
-    }
-
-    if (!leftNick.empty())
-    {
-        broadcastSys(clientSock, leftNick + " left the chat");
-    }
-
-    closesocket(clientSock);
-    removeClient(clientSock);
-
-    {
-        std::lock_guard<std::mutex> lock(clientsMutex);
-        std::cout << "Client (" << clientSock <<") with nickname: " << leftNick << " left the chat. | total: " << clients.size() << " | Nicknamed: " << countNicknamedClientsNoLock() << "\n";
     }
 }
 
+void NetworkServer::stop()
+{
+    running = false;
+
+    std::lock_guard<std::mutex> lock(clientsMutex);
+    for (auto& c : clients) {
+        shutdown(c.sock, SD_BOTH);
+        closesocket(c.sock);
+    }
+
+    clients.clear();
+}
+
+void NetworkServer::onClientDisconnected(SOCKET sock, NetResult reason)
+{
+    std::string nick;
+
+    {
+        std::lock_guard<std::mutex> lock(clientsMutex);
+        auto* me = findClientbySockNoLock(sock);
+        if (me) nick = me->nick;
+    }
+
+    if (!nick.empty()) {
+        broadcastSys(sock, nick + " left the chat");
+    }
+
+    closesocket(sock);
+    removeClient(sock);
+
+    std::cout << "[SERVER] Client disconnected: "
+              << (nick.empty() ? "(unnamed)" : nick)
+              << " reason=" << toString(reason)
+              << "\n";
+}
 
 // Broadcasts
 void NetworkServer::broadcastMsg(SOCKET clientSock, const std::string& msg)
@@ -366,7 +374,7 @@ void NetworkServer::removeClient(SOCKET sock)
     );
 }
 
-int NetworkServer::countNicknamedClientsNoLock()
+int NetworkServer::countNicknamedClientsNoLock() const
 {
     int count = 0;
     for (auto& client : clients){

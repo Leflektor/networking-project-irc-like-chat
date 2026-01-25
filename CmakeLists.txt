@@ -3,34 +3,47 @@ project(networking_project)
 
 set(CMAKE_CXX_STANDARD 17)
 
-# 🔹 SFML
+# =====================
+# Common (network core)
+# =====================
+add_library(net_common
+    src/common/networkCommon.cpp
+)
+
+target_include_directories(net_common PUBLIC src/common)
+
+if (WIN32)
+    target_compile_definitions(net_common PUBLIC _WIN32_WINNT=0x0601 WIN32_LEAN_AND_MEAN)
+    target_link_libraries(net_common ws2_32)
+endif()
+
+# =====================
+# Server
+# =====================
+add_executable(server_app
+    src/server/main.cpp
+    src/server/NetworkServer.cpp
+)
+
+target_include_directories(server_app PRIVATE src/server)
+target_link_libraries(server_app net_common)
+
+# =====================
+# Client
+# =====================
 set(SFML_DIR "C:/SFML-2.5.1/lib/cmake/SFML")
 find_package(SFML 2.5 COMPONENTS graphics window system audio REQUIRED)
 
-# 🔹 Źródła
-set(SOURCES
-    src/main.cpp
-    src/NetworkClient.cpp
-    src/NetworkServer.cpp
-    src/NetworkCommon.cpp
+add_executable(client_app
+    src/client/main.cpp
+    src/client/NetworkClient.cpp
 )
 
-add_executable(networking_project ${SOURCES})
-
-target_compile_definitions(networking_project PRIVATE _WIN32_WINNT=0x0601)
-
-# 🔹 Nagłówki
-target_include_directories(networking_project PRIVATE src)
-
-# 🔹 Linkowanie
-target_link_libraries(networking_project
+target_include_directories(client_app PRIVATE src/client)
+target_link_libraries(client_app
+    net_common
     sfml-graphics
     sfml-window
     sfml-system
     sfml-audio
 )
-
-# 🔹 Winsock (na Windows)
-if (WIN32)
-    target_link_libraries(networking_project ws2_32)
-endif()
